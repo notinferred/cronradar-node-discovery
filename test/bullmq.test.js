@@ -121,7 +121,7 @@ test('reports a failure only once the job has no retries left', async (t) => {
   worker.emit('active', attempt)
   worker.emit('failed', { ...attempt, attemptsMade: 1 }, new Error('card declined'))
   worker.emit('active', { ...attempt, attemptsMade: 1 })
-  worker.emit('failed', { ...attempt, attemptsMade: 2, finishedOn: Date.now() }, new Error('card declined again'))
+  worker.emit('failed', { ...attempt, attemptsMade: 2, finishedOn: 1 }, new Error('card declined again'))
   await settle()
   monitoring.stop()
 
