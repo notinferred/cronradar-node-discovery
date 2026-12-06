@@ -5,12 +5,37 @@ const { EventEmitter } = require('node:events')
 
 process.env.CRONRADAR_API_KEY = 'ck_app_test_secret'
 
+// Long enough for node-cron's one-second sync debounce.
+const WAIT_TIMEOUT_MS = 3000
+
 /**
  * Replaces https.request, which the cronradar base SDK calls, so no request leaves the process.
  * `respond` returns a status code or an Error for each recorded request.
+ * `requests.waitFor(description, isDone)` resolves once `isDone(requests)` holds, checked at once
+ * and after each response is delivered, and rejects naming `description` if that takes too long.
  */
 function mockHttp(t, respond = () => 200) {
   const requests = []
+  const waiters = new Set()
+  const checkWaiters = () => {
+    for (const waiter of waiters) waiter()
+  }
+  requests.waitFor = (description, isDone, timeoutMs = WAIT_TIMEOUT_MS) =>
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        waiters.delete(check)
+        const received = requests.map((r) => `${r.method} ${r.path}`).join(', ') || 'nothing'
+        reject(new Error(`Timed out after ${timeoutMs} ms waiting for ${description}; received: ${received}`))
+      }, timeoutMs)
+      const check = () => {
+        if (!isDone(requests)) return
+        waiters.delete(check)
+        clearTimeout(timer)
+        resolve()
+      }
+      waiters.add(check)
+      check()
+    })
   t.mock.method(https, 'request', (options, callback) => {
     const request = new EventEmitter()
     let body = ''
@@ -32,13 +57,14 @@ function mockHttp(t, respond = () => 200) {
         const outcome = respond(record)
         if (outcome instanceof Error) {
           request.emit('error', outcome)
-          return
+        } else {
+          const response = new EventEmitter()
+          response.statusCode = outcome
+          response.headers = {}
+          callback(response)
+          response.emit('end')
         }
-        const response = new EventEmitter()
-        response.statusCode = outcome
-        response.headers = {}
-        callback(response)
-        response.emit('end')
+        checkWaiters()
       })
     }
     return request
@@ -53,10 +79,6 @@ function captureErrors(t) {
   return lines
 }
 
-function settle(ms = 30) {
-  return new Promise((resolve) => setTimeout(resolve, ms))
-}
-
 const syncs = (requests) => requests.filter((r) => r.path === '/api/v1/sync')
 const pings = (requests) =>
   requests
@@ -66,4 +88,4 @@ const pings = (requests) =>
       return { key: decodeURIComponent(key), event: event ?? 'heartbeat', query: r.query }
     })
 
-module.exports = { mockHttp, captureErrors, settle, syncs, pings }
+module.exports = { mockHttp, captureErrors, syncs, pings }
