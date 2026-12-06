@@ -3,7 +3,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const { EventEmitter } = require('node:events')
-const { mockHttp, captureErrors, settle, syncs, pings } = require('./helpers')
+const { mockHttp, captureErrors, syncs, pings } = require('./helpers')
 const { monitorBullMQ, VERSION } = require('../dist')
 
 class FakeQueue {
@@ -96,7 +96,7 @@ test('reports start and completion of a scheduled run, in order', async (t) => {
   worker.emit('active', run, 'waiting')
   worker.emit('completed', run, 'done', 'active')
   worker.emit('active', job('42', undefined), 'waiting')
-  await settle()
+  await requests.waitFor('the completion ping', (r) => pings(r).some((p) => p.event === 'complete'))
   monitoring.stop()
 
   assert.deepEqual(
@@ -121,8 +121,10 @@ test('reports a failure only once the job has no retries left', async (t) => {
   worker.emit('active', attempt)
   worker.emit('failed', { ...attempt, attemptsMade: 1 }, new Error('card declined'))
   worker.emit('active', { ...attempt, attemptsMade: 1 })
-  worker.emit('failed', { ...attempt, attemptsMade: 2, finishedOn: Date.now() }, new Error('card declined again'))
-  await settle()
+  worker.emit('failed', { ...attempt, attemptsMade: 2, finishedOn: 1 }, new Error('card declined again'))
+  await requests.waitFor('the final failure ping', (r) =>
+    pings(r).some((p) => p.event === 'fail' && p.query.message === 'card declined again'),
+  )
   monitoring.stop()
 
   const events = pings(requests)
@@ -145,7 +147,7 @@ test('syncs a scheduler added after startup before reporting its first run', asy
   // The last refresh is recent, so an unknown scheduler waits for the stale window.
   t.mock.method(Date, 'now', () => Number.MAX_SAFE_INTEGER)
   worker.emit('active', job('repeat:added:1', 'added'))
-  await settle()
+  await requests.waitFor('the start ping', (r) => pings(r).some((p) => p.event === 'start'))
   monitoring.stop()
 
   const order = requests.map((r) => (r.path === '/api/v1/sync' ? `sync:${r.body.monitors.length}` : pings([r])[0].event))
@@ -188,7 +190,7 @@ test('warns when schedulers run in a time zone other than the application', asyn
 })
 
 test('never throws into the application when CronRadar is unreachable', async (t) => {
-  mockHttp(t, () => new Error('getaddrinfo ENOTFOUND cron.life'))
+  const requests = mockHttp(t, () => new Error('getaddrinfo ENOTFOUND cron.life'))
   captureErrors(t)
   const queue = new FakeQueue('offline', [{ key: 'job', name: 'job', pattern: '* * * * *' }])
   const worker = new FakeWorker('offline')
@@ -200,7 +202,7 @@ test('never throws into the application when CronRadar is unreachable', async (t
     worker.emit('failed', job('1', 'job', { attemptsMade: 1, finishedOn: 1 }), new Error('boom'))
     worker.emit('failed', undefined, new Error('stalled'))
   })
-  await settle()
+  await requests.waitFor('the failure ping to be refused', (r) => pings(r).some((p) => p.event === 'fail'))
   monitoring.stop()
 })
 

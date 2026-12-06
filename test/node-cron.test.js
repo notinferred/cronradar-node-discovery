@@ -2,10 +2,14 @@
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { mockHttp, captureErrors, settle, syncs, pings } = require('./helpers')
+const { mockHttp, captureErrors, syncs, pings } = require('./helpers')
 const { monitorNodeCron } = require('../dist')
 
-const SYNC_WAIT_MS = 1100
+const SYNC_DEBOUNCE_MS = 1000
+
+// Debounce timers of earlier tests' monitors can still fire, so each test picks out its own syncs.
+const syncsWith = (requests, key) => syncs(requests).filter((sync) => sync.body.monitors.some((m) => m.key === key))
+const keys = (sync) => sync.body.monitors.map((m) => m.key)
 
 /** Mimics node-cron 4: schedule starts the task, createTask does not, getTasks lists both. */
 function fakeNodeCron({ version = 4 } = {}) {
@@ -64,9 +68,9 @@ test('syncs every scheduled task once scheduling settles', async (t) => {
   monitored.schedule('0 4 * * *', () => {}, { name: 'internal-cleanup' })
   monitored.schedule('0 9 * * 1-7', function weekdays() {})
   monitored.createTask('0 6 * * *', () => {}, { name: 'created-not-started' })
-  await settle(SYNC_WAIT_MS)
+  await requests.waitFor('the startup sync', (r) => syncsWith(r, 'nightly-backup').length > 0)
 
-  const sync = syncs(requests)
+  const sync = syncsWith(requests, 'nightly-backup')
   assert.equal(sync.length, 1)
   assert.equal(sync[0].body.source, 'node-cron')
   assert.equal(sync[0].body.mode, 'reconcile')
@@ -89,12 +93,11 @@ test('a task created with createTask joins the registry when it starts', async (
   const monitored = monitorNodeCron(fakeNodeCron())
 
   const task = monitored.createTask('0 6 * * *', () => {}, { name: 'morning' })
-  await settle(SYNC_WAIT_MS)
+  await requests.waitFor('the sync after createTask, without the task', (r) => syncs(r).some((sync) => keys(sync).length === 0))
   task.start()
-  await settle(SYNC_WAIT_MS)
+  await requests.waitFor('the sync after start', (r) => syncsWith(r, 'morning').length > 0)
 
-  const sync = syncs(requests)
-  assert.deepEqual(sync.at(-1).body.monitors.map((m) => m.key), ['morning'])
+  assert.deepEqual(keys(syncsWith(requests, 'morning')[0]), ['morning'])
 })
 
 test('node-cron 3 tasks scheduled with scheduled: false wait for start()', async (t) => {
@@ -104,21 +107,24 @@ test('node-cron 3 tasks scheduled with scheduled: false wait for start()', async
 
   monitored.schedule('0 6 * * *', () => {}, { name: 'paused-at-boot', scheduled: false })
   monitored.schedule('0 7 * * *', () => {}, { name: 'running' })
-  await settle(SYNC_WAIT_MS)
+  await requests.waitFor('the startup sync', (r) => syncsWith(r, 'running').length > 0)
 
-  assert.deepEqual(syncs(requests)[0].body.monitors.map((m) => m.key), ['running'])
+  assert.deepEqual(keys(syncsWith(requests, 'running')[0]), ['running'])
 })
 
 test('stopping a task does not sync at once, so a graceful shutdown pauses nothing', async (t) => {
   const requests = mockHttp(t)
   captureErrors(t)
+  // A sync that never comes cannot be waited for, so the debounce timer is driven by hand.
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
   const monitored = monitorNodeCron(fakeNodeCron())
   const task = monitored.schedule('0 6 * * *', () => {}, { name: 'kept' })
-  await settle(SYNC_WAIT_MS)
+  t.mock.timers.tick(SYNC_DEBOUNCE_MS)
+  assert.equal(syncsWith(requests, 'kept').length, 1)
   task.stop()
-  await settle(SYNC_WAIT_MS)
+  t.mock.timers.tick(SYNC_DEBOUNCE_MS)
 
-  assert.equal(syncs(requests).length, 1)
+  assert.equal(syncsWith(requests, 'kept').length, 1)
   assert.equal(task.started, false)
 })
 
@@ -130,7 +136,7 @@ test('reports each run and returns what the task returns', async (t) => {
   const task = monitored.schedule('15 * * * *', async (context) => `ran at ${context.date}`, { name: 'hourly' })
 
   assert.equal(await task.func({ date: 'noon' }), 'ran at noon')
-  await settle()
+  await requests.waitFor('the completion ping', (r) => pings(r).some((p) => p.event === 'complete'))
 
   assert.deepEqual(
     pings(requests).map(({ key, event }) => [key, event]),
@@ -155,7 +161,7 @@ test("re-throws the task's own error unchanged and reports the failure", async (
 
   await assert.rejects(asyncTask.func(), (error) => error === asyncError)
   assert.throws(() => syncTask.func(), (error) => error === syncError)
-  await settle()
+  await requests.waitFor('both failure pings', (r) => pings(r).filter((p) => p.event === 'fail').length >= 2)
 
   const failures = pings(requests).filter((p) => p.event === 'fail')
   assert.deepEqual(
@@ -168,13 +174,13 @@ test("re-throws the task's own error unchanged and reports the failure", async (
 })
 
 test('the task runs normally when CronRadar is unreachable', async (t) => {
-  mockHttp(t, () => new Error('connect ETIMEDOUT'))
+  const requests = mockHttp(t, () => new Error('connect ETIMEDOUT'))
   captureErrors(t)
   const monitored = monitorNodeCron(fakeNodeCron())
   const task = monitored.schedule('* * * * *', () => 7, { name: 'offline' })
 
   assert.equal(task.func(), 7)
-  await settle()
+  await requests.waitFor('the completion ping to be refused', (r) => pings(r).some((p) => p.event === 'complete'))
 })
 
 test('unnamed tasks on one schedule are told apart by order, with a warning', async (t) => {
@@ -185,21 +191,21 @@ test('unnamed tasks on one schedule are told apart by order, with a warning', as
   monitored.schedule('0 8 * * *', () => {})
   monitored.schedule('0 8 * * *', () => {}, { name: 'dup' })
   monitored.schedule('0 9 * * *', () => {}, { name: 'dup' })
-  await settle(SYNC_WAIT_MS)
+  await requests.waitFor('the startup sync', (r) => syncsWith(r, 'dup').length > 0)
 
-  assert.deepEqual(syncs(requests).at(-1).body.monitors.map((m) => m.key), ['cron-0-8-x-x-x', 'cron-0-8-x-x-x-2', 'dup'])
+  assert.deepEqual(keys(syncsWith(requests, 'dup')[0]), ['cron-0-8-x-x-x', 'cron-0-8-x-x-x-2', 'dup'])
   assert.ok(errors.some((line) => line.includes("Two tasks are named 'dup'")))
 })
 
 test('warns about tasks scheduled without the monitored copy and about file tasks', async (t) => {
-  mockHttp(t)
+  const requests = mockHttp(t)
   const errors = captureErrors(t)
   const cron = fakeNodeCron()
   const monitored = monitorNodeCron(cron)
   cron.schedule('0 0 * * *', () => {})
   monitored.schedule('0 1 * * *', './tasks/report.js', { name: 'file-task' })
   monitored.schedule('0 2 * * *', () => {}, { name: 'watched' })
-  await settle(SYNC_WAIT_MS)
+  await requests.waitFor('the startup sync', (r) => syncsWith(r, 'watched').length > 0)
 
   assert.ok(errors.some((line) => line.includes('1 node-cron task(s) were scheduled without monitorNodeCron')))
   assert.ok(errors.some((line) => line.includes("'file-task' runs a file")))
