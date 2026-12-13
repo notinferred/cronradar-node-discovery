@@ -202,7 +202,7 @@ Monitoring never breaks a job:
 Every message is on stderr. Check what CronRadar holds, without putting the key in a URL:
 
 ```bash
-curl --fail-with-body --silent --show-error --user "$CRONRADAR_API_KEY:" "https://cron.life/api/v1/sync/status"
+printf 'user = "%s:"\n' "$CRONRADAR_API_KEY" | curl --fail-with-body --silent --show-error --max-time 5 -K - "https://cron.life/api/v1/sync/status"
 ```
 
 | Symptom                                                      | Cause and fix                                                                                                    |
