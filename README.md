@@ -112,7 +112,7 @@ You don't report runs yourself.
 
 A BullMQ job that is retried stays one run: the start is reported once, and a failure only after the last attempt (`attempts` in the job options). The failure message is the error's message, at most 1,000 characters; job data, results and stack traces are never sent.
 
-The start request does not delay the job: it is sent while the job runs, and the terminal report waits for it so CronRadar receives them in order. Each start carries the schedule, so a run reported before its monitor is synced creates the monitor.
+The start request does not delay the job: it is sent while the job runs, and the terminal report waits for it so CronRadar receives them in order. Each start carries the schedule, so a run reported before its monitor is synced creates the monitor. node-cron tasks also carry `dayMatching: "both"` in sync and start, because node-cron runs a task only when day-of-month and day-of-week both match; BullMQ jobs send nothing, so CronRadar uses its either-field rule, as cron-parser does. The field reaches CronRadar once the `cronradar` base SDK forwards it.
 
 A node-cron task function's return value and errors reach node-cron unchanged; the very same error object is re-thrown.
 

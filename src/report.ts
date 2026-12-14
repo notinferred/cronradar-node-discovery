@@ -36,13 +36,17 @@ export interface Run {
  * request, so CronRadar receives them in order. Passing the schedule lets a monitor that
  * sync has not created yet create itself.
  */
-export function beginRun(key: string, schedule: string): Run {
-  const started = cronradar.startJob(key, { schedule }).catch(() => undefined)
+export function beginRun(key: string, schedule: string, dayMatching?: DayMatching): Run {
+  const options = dayMatching ? { schedule, dayMatching } : { schedule }
+  const started = cronradar.startJob(key, options).catch(() => undefined)
   return {
     complete: () => started.then(() => cronradar.completeJob(key)).catch(() => undefined),
     fail: (error) => started.then(() => cronradar.failJob(key, failureMessage(error))).catch(() => undefined),
   }
 }
+
+/** How a schedule that restricts both day-of-month and day-of-week is evaluated. */
+export type DayMatching = 'either' | 'both'
 
 export interface Declaration {
   key: string
@@ -50,10 +54,14 @@ export interface Declaration {
   schedule: string
   /** The IANA zone the scheduler evaluates the schedule in. */
   timeZone: string
+  /** The scheduler's rule for the two day fields; omitted lets CronRadar derive it from the source. */
+  dayMatching?: DayMatching
 }
 
 export function syncRegistry(source: string, declarations: Declaration[]): Promise<void> {
-  const monitors = declarations.map(({ key, name, schedule }) => ({ key, name, schedule }))
+  const monitors = declarations.map(({ key, name, schedule, dayMatching }) =>
+    dayMatching ? { key, name, schedule, dayMatching } : { key, name, schedule },
+  )
   return cronradar.syncMonitors(monitors, { source, version: VERSION }).catch(() => undefined)
 }
 
