@@ -49,7 +49,7 @@
   },
   "peerDependencies": {
     "bullmq": ">=5.0.0 <7",
-    "cronradar": ">=0.1.1 <1",
+    "cronradar": ">=0.1.3 <1",
     "node-cron": ">=3.0.0 <5"
   },
   "peerDependenciesMeta": {
