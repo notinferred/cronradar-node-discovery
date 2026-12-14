@@ -120,6 +120,8 @@ export function monitorNodeCron<T extends NodeCronLike>(cron: T, options: Monito
       key,
       name: named ? (name as string) : func.name || `Cron ${schedule}`,
       schedule,
+      // node-cron runs a task only when day-of-month and day-of-week both match.
+      dayMatching: 'both',
       timeZone: canonicalTimeZone(typeof zone === 'string' && zone ? zone : processTimeZone()),
     }
   }
@@ -177,7 +179,7 @@ function instrument(func: Function, declaration: Declaration): Function {
   return function (this: unknown, ...args: unknown[]) {
     let run: ReturnType<typeof beginRun> | undefined
     try {
-      run = beginRun(declaration.key, declaration.schedule)
+      run = beginRun(declaration.key, declaration.schedule, declaration.dayMatching)
     } catch {
       run = undefined
     }
