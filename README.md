@@ -44,7 +44,13 @@ const cron = monitorNodeCron(require('node-cron'))
 
 ### Full examples
 
-Create a BullMQ queue and worker in an ES module.
+To try BullMQ in a new project, start Redis locally on port 6379 and install the packages below. BullMQ 6 uses the optional `ioredis` driver when you pass a host and port. If your app already has a working queue and worker, use those in the quickstart above.
+
+```bash
+npm install bullmq ioredis cronradar-node-discovery cronradar
+```
+
+Save this as `reports.mjs` and run `node reports.mjs`.
 
 ```js
 import { Queue, Worker } from 'bullmq'
@@ -58,7 +64,13 @@ await queue.upsertJobScheduler('nightly-report', { pattern: '0 2 * * *' }, { nam
 monitorBullMQ({ queues: [queue], workers: [worker] })
 ```
 
-node-cron: schedule through the copy `monitorNodeCron` returns.
+To try node-cron in a new project, install the scheduler and both CronRadar packages.
+
+```bash
+npm install node-cron cronradar-node-discovery cronradar
+```
+
+Save this as `backup.cjs` and run `node backup.cjs`. Schedule tasks through the copy returned by `monitorNodeCron`.
 
 ```js
 const nodeCron = require('node-cron')
