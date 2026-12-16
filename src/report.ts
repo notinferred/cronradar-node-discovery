@@ -1,6 +1,6 @@
 import * as cronradar from 'cronradar'
 
-export const VERSION = '0.1.0'
+export const VERSION = '0.1.1'
 
 const MAX_FAILURE_MESSAGE_LENGTH = 1000
 const warned = new Set<string>()

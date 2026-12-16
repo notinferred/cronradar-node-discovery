@@ -4,9 +4,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
-### Added
+## [0.1.1] - 2026-12-16
 
-- node-cron tasks are synced and started with `dayMatching: "both"`, matching node-cron's rule that day-of-month and day-of-week must both match. BullMQ jobs send no `dayMatching`. The field needs a `cronradar` base SDK that forwards it.
+### Fixed
+
+- node-cron now sends `dayMatching: "both"` when syncing tasks and reporting starts. This prevents false missed-run alerts when a schedule restricts both day of the month and day of the week. BullMQ keeps its default rule that either field can match. Requires `cronradar` 0.1.3 or later.
 
 ## [0.1.0]
 
