@@ -2,9 +2,7 @@
 
 Add one call at startup and every BullMQ Job Scheduler and node-cron task is monitored by [CronRadar](https://cronradar.com): it is registered with its schedule, each run is reported, and you hear about the runs that fail, run late or never start, and the jobs that disappear.
 
-[Version 0.1.0 is available on npm](https://www.npmjs.com/package/cronradar-node-discovery). This guide covers that release. The development branch includes work for a newer base SDK.
-
-Built on the [`cronradar`](https://www.npmjs.com/package/cronradar) base SDK, which sends every request.
+Use [`cronradar-node-discovery`](https://www.npmjs.com/package/cronradar-node-discovery) 0.1.1 with the [`cronradar`](https://www.npmjs.com/package/cronradar) base SDK 0.1.3 or later.
 
 ## Install
 
@@ -46,7 +44,13 @@ const cron = monitorNodeCron(require('node-cron'))
 
 ### Full examples
 
-Create a BullMQ queue and worker in an ES module.
+To try BullMQ in a new project, start Redis locally on port 6379 and install the packages below. BullMQ 6 uses the optional `ioredis` driver when you pass a host and port. If your app already has a working queue and worker, use those in the quickstart above.
+
+```bash
+npm install bullmq ioredis cronradar-node-discovery cronradar
+```
+
+Save this as `reports.mjs` and run `node reports.mjs`.
 
 ```js
 import { Queue, Worker } from 'bullmq'
@@ -60,7 +64,13 @@ await queue.upsertJobScheduler('nightly-report', { pattern: '0 2 * * *' }, { nam
 monitorBullMQ({ queues: [queue], workers: [worker] })
 ```
 
-node-cron: schedule through the copy `monitorNodeCron` returns.
+To try node-cron in a new project, install the scheduler and both CronRadar packages.
+
+```bash
+npm install node-cron cronradar-node-discovery cronradar
+```
+
+Save this as `backup.cjs` and run `node backup.cjs`. Schedule tasks through the copy returned by `monitorNodeCron`.
 
 ```js
 const nodeCron = require('node-cron')
@@ -130,7 +140,9 @@ You don't report runs yourself.
 
 A BullMQ job that is retried stays one run: the start is reported once, and a failure only after the last attempt (`attempts` in the job options). The failure message is the error's message, at most 1,000 characters; job data, results and stack traces are never sent.
 
-The start request does not delay the job: it is sent while the job runs, and the terminal report waits for it so CronRadar receives them in order. Each start carries the schedule, so a run reported before its monitor is synced creates the monitor. Version 0.1.0 relies on the application's day matching rule. If a node-cron schedule restricts both day of week and day of month, configure the monitor to require both fields to match. BullMQ uses the default either-field rule.
+The start request runs alongside the job. The terminal report waits for the start request so CronRadar receives them in order. Each start carries the schedule, so a run reported before its monitor is synced creates the monitor.
+
+CronRadar follows your scheduler's rules when both day fields are restricted. For example, node-cron runs `0 9 1 * 1` at 09:00 only when the first day of the month is a Monday. BullMQ runs the same schedule at 09:00 every Monday and on the first day of every month. Discovery sends the node-cron rule automatically.
 
 A node-cron task function's return value and errors reach node-cron unchanged; the very same error object is re-thrown.
 
