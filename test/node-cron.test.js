@@ -148,6 +148,30 @@ test('reports each run and returns what the task returns', async (t) => {
   assert.equal(pings(requests)[0].query.schedule, '15 * * * *')
 })
 
+test('overlapping invocations of one schedule keep their own outcomes', async (t) => {
+  const requests = mockHttp(t)
+  captureErrors(t)
+  const monitored = monitorNodeCron(fakeNodeCron())
+  let finish
+  const pending = new Promise((resolve) => { finish = resolve })
+  const task = monitored.schedule('15 * * * *', async (first) => {
+    if (!first) throw new Error('second failed')
+    return pending
+  }, { name: 'hourly' })
+  const initial = task.func(true)
+  await assert.rejects(task.func(false), /second failed/)
+  await requests.waitFor('the failure', (r) => pings(r).some((p) => p.event === 'fail'))
+  finish('done')
+  assert.equal(await initial, 'done')
+  await requests.waitFor('the completion', (r) => pings(r).some((p) => p.event === 'complete'))
+  const [first, second, failed, completed] = pings(requests)
+  assert.ok(first.query.run_id)
+  assert.ok(second.query.run_id)
+  assert.notEqual(first.query.run_id, second.query.run_id)
+  assert.equal(failed.query.run_id, second.query.run_id)
+  assert.equal(completed.query.run_id, first.query.run_id)
+})
+
 test("re-throws the task's own error unchanged and reports the failure", async (t) => {
   const requests = mockHttp(t)
   captureErrors(t)

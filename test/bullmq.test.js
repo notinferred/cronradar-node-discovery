@@ -109,6 +109,37 @@ test('reports start and completion of a scheduled run, in order', async (t) => {
   assert.equal(pings(requests)[0].query.schedule, '30 7 * * 1-5')
 })
 
+test('a retry on a different worker finishes the same run without forwarding custom job IDs', async (t) => {
+  const requests = mockHttp(t)
+  captureErrors(t)
+  const queue = new FakeQueue('mail', [{ key: 'daily', name: 'daily', pattern: '0 2 * * *' }])
+  const worker = new FakeWorker('mail')
+  const other = new FakeWorker('mail')
+  const monitoring = monitorBullMQ({ queues: [queue], workers: [worker, other] })
+  t.after(() => monitoring.stop())
+  await monitoring.synced
+  const first = job('custom-' + 'x'.repeat(200), 'daily', { opts: { attempts: 2 } })
+  const second = job('different-' + 'x'.repeat(200), 'daily')
+  worker.emit('active', first)
+  worker.emit('failed', { ...first, attemptsMade: 1 }, new Error('retrying'))
+  await requests.waitFor('the first start', (r) => pings(r).length === 1)
+  worker.emit('active', second)
+  worker.emit('failed', { ...second, attemptsMade: 1, finishedOn: 1 }, new Error('second failed'))
+  await requests.waitFor('the second failure', (r) => pings(r).length === 3)
+  const retry = { ...first, attemptsMade: 1 }
+  other.emit('active', retry)
+  other.emit('completed', { ...retry, attemptsMade: 2, finishedOn: 1 }, 'done')
+  await requests.waitFor('the retry completion', (r) => pings(r).some((p) => p.event === 'complete'))
+  const entries = pings(requests)
+  assert.deepEqual(entries.map(p => p.event), ['start', 'start', 'fail', 'complete'])
+  const [a, b, failed, completed] = entries.map(p => p.query.run_id)
+  assert.match(a, /^[0-9a-f]{64}$/)
+  assert.match(b, /^[0-9a-f]{64}$/)
+  assert.notEqual(a, b)
+  assert.equal(a, completed)
+  assert.equal(b, failed)
+})
+
 test('reports a failure only once the job has no retries left', async (t) => {
   const requests = mockHttp(t)
   captureErrors(t)
@@ -133,6 +164,8 @@ test('reports a failure only once the job has no retries left', async (t) => {
     ['start', 'fail'],
   )
   assert.equal(events[1].query.message, 'card declined again')
+  assert.ok(events[0].query.run_id)
+  assert.equal(events[0].query.run_id, events[1].query.run_id)
 })
 
 test('syncs a scheduler added after startup before reporting its first run', async (t) => {

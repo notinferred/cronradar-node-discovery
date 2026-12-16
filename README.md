@@ -2,7 +2,7 @@
 
 Add one call at startup and every BullMQ Job Scheduler and node-cron task is monitored by [CronRadar](https://cronradar.com): it is registered with its schedule, each run is reported, and you hear about the runs that fail, run late or never start, and the jobs that disappear.
 
-Use [`cronradar-node-discovery`](https://www.npmjs.com/package/cronradar-node-discovery) 0.1.1 with the [`cronradar`](https://www.npmjs.com/package/cronradar) base SDK 0.1.3 or later.
+Use [`cronradar-node-discovery`](https://www.npmjs.com/package/cronradar-node-discovery) 0.1.2 with the [`cronradar`](https://www.npmjs.com/package/cronradar) base SDK 0.1.4 or later. Overlapping runs get separate rows in run history. A BullMQ retry stays with its original run even when another worker finishes it.
 
 ## Install
 

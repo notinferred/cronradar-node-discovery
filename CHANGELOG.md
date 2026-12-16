@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-16
+
+### Fixed
+
+- Overlapping node-cron and BullMQ executions now get separate run IDs. A BullMQ retry that finishes on another worker uses the same opaque ID as the original start. Requires `cronradar` 0.1.4 or later.
+
 ## [0.1.1] - 2026-12-16
 
 ### Fixed

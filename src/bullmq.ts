@@ -1,4 +1,5 @@
 import * as cronradar from 'cronradar'
+import { createHash } from 'node:crypto'
 import { bullmqSource, normalizeKey } from './keys'
 import {
   beginRun,
@@ -215,10 +216,18 @@ function legacyRepeatKey(key: string): boolean {
   return /^[0-9a-f]{32}$/.test(key) || key.split(':').length >= 5
 }
 
+// A retry can finish in another process. Derive the same opaque ID there
+// without including custom job data or exceeding the ingestion limit.
+type JobIdentity = string | BullMQJobLike
+
+function runIdFor(job: JobIdentity): string | undefined {
+  return typeof job === 'string' ? createHash('sha256').update(job).digest('hex') : undefined
+}
+
 function attachWorker(worker: BullMQWorkerLike, state: QueueState, settings: Settings): () => void {
   // Events for one job are handled in order, so a terminal report never overtakes its start.
-  const chains = new Map<string, Promise<void>>()
-  const runs = new Map<string, Run>()
+  const chains = new Map<JobIdentity, Promise<void>>()
+  const runs = new Map<JobIdentity, Run>()
 
   const resolve = async (repeatKey: string): Promise<Declaration | null> => {
     if (state.refreshing) await state.refreshing
@@ -228,11 +237,12 @@ function attachWorker(worker: BullMQWorkerLike, state: QueueState, settings: Set
     return state.registry.get(repeatKey) ?? null
   }
 
-  const handle = (job: BullMQJobLike | undefined, step: (declaration: Declaration, jobId: string) => Promise<void>) => {
+  const handle = (job: BullMQJobLike | undefined, step: (declaration: Declaration, jobId: JobIdentity) => Promise<void>) => {
     try {
       const repeatKey = job?.repeatJobKey
       if (!job || !repeatKey) return
-      const jobId = job.id ?? repeatKey
+      // A scheduler key is shared by every execution. Never use it as a job ID.
+      const jobId = job.id || job
       const next = (chains.get(jobId) ?? Promise.resolve())
         .then(() => resolve(repeatKey))
         .then((declaration) => (declaration ? step(declaration, jobId) : undefined))
@@ -246,7 +256,7 @@ function attachWorker(worker: BullMQWorkerLike, state: QueueState, settings: Set
     }
   }
 
-  const takeRun = (jobId: string) => {
+  const takeRun = (jobId: JobIdentity) => {
     const run = runs.get(jobId)
     runs.delete(jobId)
     return run
@@ -257,20 +267,20 @@ function attachWorker(worker: BullMQWorkerLike, state: QueueState, settings: Set
       // A retry continues the run its first attempt started, possibly in another process.
       if (job.attemptsMade > 0) return
       if (runs.size >= MAX_TRACKED_RUNS) runs.delete(runs.keys().next().value as string)
-      runs.set(jobId, beginRun(declaration.key, declaration.schedule))
+      runs.set(jobId, beginRun(declaration.key, declaration.schedule, declaration.dayMatching, runIdFor(jobId)))
     })
 
   const onCompleted = (job: BullMQJobLike) =>
     handle(job, async (declaration, jobId) => {
       const run = takeRun(jobId)
-      await (run ? run.complete() : cronradar.completeJob(declaration.key))
+      await (run ? run.complete() : cronradar.completeJob(declaration.key, { runId: runIdFor(jobId) }))
     })
 
   const onFailed = (job: BullMQJobLike | undefined, error: unknown) =>
     handle(job, async (declaration, jobId) => {
       if (job && !finalFailure(job)) return
       const run = takeRun(jobId)
-      await (run ? run.fail(error) : cronradar.failJob(declaration.key, failureMessage(error)))
+      await (run ? run.fail(error) : cronradar.failJob(declaration.key, failureMessage(error), { runId: runIdFor(jobId) }))
     })
 
   worker.on('active', onActive)
