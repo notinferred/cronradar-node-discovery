@@ -40,7 +40,10 @@ test('node-cron monitors are synced and started with dayMatching both', async (t
   await task.func({})
   await new Promise((resolve) => setTimeout(resolve, 1200))
 
-  assert.deepEqual(startOptions, [{ schedule: '0 9 1 * 1', dayMatching: 'both' }])
+  assert.equal(startOptions.length, 1)
+  assert.ok(startOptions[0].runId)
+  assert.equal(startOptions[0].schedule, '0 9 1 * 1')
+  assert.equal(startOptions[0].dayMatching, 'both')
   assert.ok(syncedMonitors.length > 0)
   assert.ok(syncedMonitors.every((m) => m.dayMatching === 'both'))
 })
@@ -63,5 +66,8 @@ test('BullMQ monitors carry no dayMatching, so CronRadar uses the either-field r
 
   assert.equal(syncedMonitors.length, 1)
   assert.equal('dayMatching' in syncedMonitors[0], false)
-  assert.deepEqual(startOptions, [{ schedule: '30 7 1 * 1' }])
+  assert.equal(startOptions.length, 1)
+  assert.ok(startOptions[0].runId)
+  assert.equal(startOptions[0].schedule, '30 7 1 * 1')
+  assert.equal('dayMatching' in startOptions[0], false)
 })

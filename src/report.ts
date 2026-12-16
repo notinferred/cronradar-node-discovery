@@ -1,6 +1,7 @@
 import * as cronradar from 'cronradar'
+import { randomUUID } from 'node:crypto'
 
-export const VERSION = '0.1.1'
+export const VERSION = '0.1.2'
 
 const MAX_FAILURE_MESSAGE_LENGTH = 1000
 const warned = new Set<string>()
@@ -36,12 +37,12 @@ export interface Run {
  * request, so CronRadar receives them in order. Passing the schedule lets a monitor that
  * sync has not created yet create itself.
  */
-export function beginRun(key: string, schedule: string, dayMatching?: DayMatching): Run {
-  const options = dayMatching ? { schedule, dayMatching } : { schedule }
+export function beginRun(key: string, schedule: string, dayMatching?: DayMatching, runId: string = randomUUID()): Run {
+  const options = dayMatching ? { schedule, dayMatching, runId } : { schedule, runId }
   const started = cronradar.startJob(key, options).catch(() => undefined)
   return {
-    complete: () => started.then(() => cronradar.completeJob(key)).catch(() => undefined),
-    fail: (error) => started.then(() => cronradar.failJob(key, failureMessage(error))).catch(() => undefined),
+    complete: () => started.then(() => cronradar.completeJob(key, { runId })).catch(() => undefined),
+    fail: (error) => started.then(() => cronradar.failJob(key, failureMessage(error), { runId })).catch(() => undefined),
   }
 }
 

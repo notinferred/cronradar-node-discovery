@@ -1,6 +1,6 @@
 {
   "name": "cronradar-node-discovery",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Automatic CronRadar monitoring for BullMQ Job Schedulers and node-cron tasks: discovers every scheduled job, syncs it, and reports each run.",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -49,7 +49,7 @@
   },
   "peerDependencies": {
     "bullmq": ">=5.0.0 <7",
-    "cronradar": ">=0.1.3 <1",
+    "cronradar": ">=0.1.4 <1",
     "node-cron": ">=3.0.0 <5"
   },
   "peerDependenciesMeta": {
@@ -63,7 +63,7 @@
   "devDependencies": {
     "@types/node": "26.6.12",
     "bullmq": "6.7.15",
-    "cronradar": "0.1.3",
+    "cronradar": "0.1.4",
     "node-cron": "4.6.0",
     "typescript": "7.0.2"
   }
