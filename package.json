@@ -61,10 +61,10 @@
     }
   },
   "devDependencies": {
-    "@types/node": "20.19.42",
-    "bullmq": "6.5.4",
-    "cronradar": "0.1.1",
+    "@types/node": "26.6.12",
+    "bullmq": "6.7.15",
+    "cronradar": "0.1.2",
     "node-cron": "4.6.0",
-    "typescript": "6.0.3"
+    "typescript": "7.0.2"
   }
 }
